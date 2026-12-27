@@ -56,6 +56,9 @@ button{cursor:pointer}
 @keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,#b3261e 25%,transparent)}}
 #clear{min-width:64px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:6px 10px}
 .hint{margin:0;color:var(--muted);font-size:13px}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--muted);transition:width .1s linear}
+.meter.speech i{background:var(--ok)}
 </style>
 <section class="listen" aria-label="聽寫">
   <div class="row">
@@ -65,6 +68,7 @@ button{cursor:pointer}
       <button type="button" id="clear">清除</button>
     </div>
   </div>
+  <div class="meter" id="meter" hidden aria-hidden="true"><i id="meterBar"></i></div>
   <p class="hint" id="hint">點一下輸入框，按鍵盤上的麥克風唸經文，章節會自動出現。</p>
 </section>
 
@@ -321,7 +325,7 @@ button{cursor:pointer}
     micBtn.hidden = false; setListening(false);
   }
 
-  function setupNative(SR) { // 瀏覽器內建語音辨識（Safari、Chrome）
+  function makeNative(SR) { // 瀏覽器內建語音辨識（Safari、Chrome）
     var rec = null, want = false;
     var blocked = inClaude
       ? '這裡不能開麥克風。在 Claude app 裡請改用 Safari 或 Chrome 開這個頁面，或用鍵盤上的麥克風。'
@@ -345,25 +349,118 @@ button{cursor:pointer}
       };
       rec.start();
     }
-    micBtn.addEventListener('click', function () {
+    return function () {
       if (want) { want = false; try { rec.stop(); } catch (e) {} return; }
       base = heard.value; session = ''; want = true;
       try { begin(); setListening(true); } catch (e) { want = false; micUnavailable(blocked); }
+    };
+  }
+
+  // 本機語音辨識：像錄音軟體一樣直接錄原始聲音，交給手機上的語音模型辨識。
+  // 遠處台上或喇叭的聲音也收得到；聲音不會上傳。
+  function makeLocal(onFail) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var worker = null, state = 'idle', ctx = null, stream = null, src = null, node = null, want = false;
+    var meter = $('meter'), bar = $('meterBar');
+
+    function stopAudio() {
+      try { if (node) { node.onaudioprocess = null; node.disconnect(); } if (src) src.disconnect(); } catch (e) {}
+      try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+      node = src = stream = null;
+      meter.hidden = true; meter.classList.remove('speech'); bar.style.width = '0';
+    }
+    function failed(msg) {
+      want = false; stopAudio(); setListening(false);
+      store('tingjing.asrLoading', ''); state = 'failed';
+      if (worker) { try { worker.terminate(); } catch (e) {} worker = null; }
+      onFail(msg);
+    }
+    function startWorker() {
+      state = 'loading'; store('tingjing.asrLoading', '1');
+      hint.textContent = '準備語音模型中。';
+      worker = new Worker('asr-worker.js');
+      worker.onerror = function () { failed('語音模型載入失敗。'); };
+      worker.onmessage = function (e) {
+        var m = e.data;
+        if (m.type === 'progress') {
+          if (state === 'loading') hint.textContent = m.starting ? '語音模型啟動中，第一次需要幾秒。'
+            : '下載語音模型 ' + Math.floor(m.loaded / m.total * 100) + '%（' + Math.round(m.total / 1048576) + ' MB，只需下載一次）';
+        } else if (m.type === 'ready') {
+          state = 'ready'; store('tingjing.asrLoading', '');
+          if (want) hint.textContent = '聆聽中，等待人聲。聲音在手機上辨識，不會上傳。';
+        } else if (m.type === 'level') {
+          var lv = Math.max(0, Math.min(1, (20 * Math.log10(m.peak + 1e-6) + 60) / 60));
+          bar.style.width = Math.round(lv * 100) + '%';
+        } else if (m.type === 'speech') {
+          meter.classList.toggle('speech', m.on);
+          if (want) hint.textContent = m.on ? '聽到人聲，辨識中。' : '聆聽中，等待人聲。';
+        } else if (m.type === 'partial') { session = m.text; syncText(); }
+        else if (m.type === 'final') { base += m.text; session = ''; syncText(); }
+        else if (m.type === 'error') failed(m.message);
+      };
+      worker.postMessage({ type: 'init' });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (want && ctx && !document.hidden && ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
     });
-    micBtn.hidden = false; setListening(false);
+    return function () {
+      if (want) {
+        want = false; stopAudio(); setListening(false);
+        if (worker && state === 'ready') worker.postMessage({ type: 'stop' });
+        return;
+      }
+      want = true; base = heard.value; session = '';
+      try { ctx = ctx || new AC(); if (ctx.state !== 'running') ctx.resume(); } catch (e) {}
+      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }).then(function (s) {
+        if (!want) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+        stream = s;
+        src = ctx.createMediaStreamSource(s);
+        node = ctx.createScriptProcessor(4096, 1, 1);
+        node.onaudioprocess = function (ev) {
+          if (!want || state !== 'ready') return;
+          var d = new Float32Array(ev.inputBuffer.getChannelData(0));
+          worker.postMessage({ type: 'audio', sr: ctx.sampleRate, samples: d, t: Date.now() }, [d.buffer]);
+        };
+        src.connect(node); node.connect(ctx.destination);
+        meter.hidden = false;
+        setListening(true);
+        if (state === 'idle') startWorker();
+        else if (state === 'ready') hint.textContent = '聆聽中，等待人聲。';
+      }).catch(function (err) {
+        want = false; setListening(false);
+        var denied = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+        hint.textContent = denied ? '沒有取得麥克風權限。請在瀏覽器設定裡允許這個網站使用麥克風。' : '找不到可用的麥克風。';
+      });
+    };
   }
 
   if (inClaude) {
     var SRc = window.SpeechRecognition || window.webkitSpeechRecognition, settled = false;
     var decide = function (d) {
       if (settled) return; settled = true;
-      if (d) setupDictation(d); else if (SRc) setupNative(SRc);
+      if (d) setupDictation(d);
+      else if (SRc) { micBtn.addEventListener('click', makeNative(SRc)); micBtn.hidden = false; setListening(false); }
     };
     setTimeout(function () { decide(null); }, 1500);
     window.claude.use('dictation').then(decide, function () { decide(null); });
   } else {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR) setupNative(SR);
+    var canLocal = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.Worker &&
+                      window.WebAssembly && (window.AudioContext || window.webkitAudioContext));
+    // 上次載入模型到一半頁面就被系統關掉（多半是記憶體不足）：這次先不用本機模型
+    var crashed = store('tingjing.asrLoading') === '1';
+    if (crashed) store('tingjing.asrLoading', '');
+    var nativeClick = SR ? makeNative(SR) : null;
+    var localClick = canLocal && !crashed ? makeLocal(function (msg) {
+      localClick = null;
+      if (nativeClick) hint.textContent = msg + ' 已改用瀏覽器內建辨識，請再按一次「聆聽」。';
+      else micUnavailable(msg + ' 請改用鍵盤上的麥克風聽寫。');
+    }) : null;
+    if (localClick || nativeClick) {
+      micBtn.addEventListener('click', function () { (localClick || nativeClick)(); });
+      micBtn.hidden = false; setListening(false);
+    }
+    if (crashed) hint.textContent = '上次載入語音模型時頁面被系統關閉，這次先用瀏覽器內建辨識。重新整理頁面可以再試一次。';
     // 獨立部署時：可加到主畫面、離線使用
     [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon-192.png'], ['apple-touch-icon', 'icons/icon-192.png']].forEach(function (x) {
       var link = document.createElement('link'); link.rel = x[0]; link.href = x[1]; document.head.appendChild(link);

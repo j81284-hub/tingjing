@@ -71,3 +71,19 @@ test('隨機抽 400 節，加入 15% 錯字仍能定位', () => {
   }
   assert.ok(ok / n >= 0.93, `命中 ${ok}/${n}`);
 });
+
+test('語音模型分割檔與清單一致', () => {
+  const crypto = require('node:crypto');
+  const meta = JSON.parse(fs.readFileSync(path.join(root, 'asr', 'model.json'), 'utf8'));
+  const h = crypto.createHash('sha256');
+  let size = 0;
+  for (const p of meta.parts) {
+    const b = fs.readFileSync(path.join(root, 'asr', p.name));
+    assert.strictEqual(b.length, p.size, p.name);
+    assert.ok(b.length < 50 * 1024 * 1024, '每份要小於 50 MB');
+    size += b.length; h.update(b);
+  }
+  assert.strictEqual(size, meta.remote_package_size);
+  assert.strictEqual(meta.files[meta.files.length - 1].end, size);
+  assert.strictEqual(h.digest('hex'), meta.sha256);
+});

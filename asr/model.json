@@ -1,0 +1,36 @@
+{
+ "model": "sherpa-onnx-zipformer-ctc-small-zh-int8-2025-07-16",
+ "files": [
+  {
+   "filename": "/zipformer-ctc.onnx",
+   "start": 0,
+   "end": 62666860
+  },
+  {
+   "filename": "/silero_vad.onnx",
+   "start": 62666860,
+   "end": 63310714
+  },
+  {
+   "filename": "/tokens.txt",
+   "start": 63310714,
+   "end": 63324080
+  }
+ ],
+ "remote_package_size": 63324080,
+ "parts": [
+  {
+   "name": "model.data.000",
+   "size": 25165824
+  },
+  {
+   "name": "model.data.001",
+   "size": 25165824
+  },
+  {
+   "name": "model.data.002",
+   "size": 12992432
+  }
+ ],
+ "sha256": "baf97a8b8ddd94885737e71b1a518f23c5a8c353f825cfe0873048e630b4ff82"
+}
