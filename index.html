@@ -321,8 +321,11 @@ button{cursor:pointer}
     micBtn.hidden = false; setListening(false);
   }
 
-  function setupNative(SR) { // 瀏覽器內建語音辨識（部署成獨立網頁時使用）
+  function setupNative(SR) { // 瀏覽器內建語音辨識（Safari、Chrome）
     var rec = null, want = false;
+    var blocked = inClaude
+      ? '這裡不能開麥克風。在 Claude app 裡請改用 Safari 或 Chrome 開這個頁面，或用鍵盤上的麥克風。'
+      : '沒有取得麥克風權限。請在瀏覽器設定允許麥克風，或用鍵盤上的麥克風聽寫。';
     function begin() {
       rec = new SR(); rec.lang = 'zh-TW'; rec.continuous = true; rec.interimResults = true;
       rec.onresult = function (e) {
@@ -330,9 +333,11 @@ button{cursor:pointer}
         session = s; syncText();
       };
       rec.onerror = function (e) {
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; micUnavailable('沒有取得麥克風權限。請在瀏覽器設定允許麥克風，或用鍵盤上的麥克風聽寫。'); }
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; micUnavailable(blocked); }
+        else if (e.error === 'no-speech') { hint.textContent = '沒有收到聲音。靠近麥克風再唸一次。'; }
         else if (e.error === 'audio-capture') { want = false; micUnavailable('找不到麥克風。請確認裝置的麥克風可以使用。'); }
       };
+      rec.onspeechstart = function () { hint.textContent = '收到聲音，辨識中。'; };
       rec.onend = function () {
         base += session; session = '';
         if (want) { try { begin(); } catch (e) { want = false; setListening(false); } }
@@ -343,13 +348,19 @@ button{cursor:pointer}
     micBtn.addEventListener('click', function () {
       if (want) { want = false; try { rec.stop(); } catch (e) {} return; }
       base = heard.value; session = ''; want = true;
-      try { begin(); setListening(true); } catch (e) { want = false; micUnavailable(); }
+      try { begin(); setListening(true); } catch (e) { want = false; micUnavailable(blocked); }
     });
     micBtn.hidden = false; setListening(false);
   }
 
   if (inClaude) {
-    window.claude.use('dictation').then(function (d) { if (d) setupDictation(d); }, function () {});
+    var SRc = window.SpeechRecognition || window.webkitSpeechRecognition, settled = false;
+    var decide = function (d) {
+      if (settled) return; settled = true;
+      if (d) setupDictation(d); else if (SRc) setupNative(SRc);
+    };
+    setTimeout(function () { decide(null); }, 1500);
+    window.claude.use('dictation').then(decide, function () { decide(null); });
   } else {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (SR) setupNative(SR);
