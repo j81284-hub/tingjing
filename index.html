@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聽經找章節</title>
+<meta name="claude:search" content="聽經找章節是一個聖經經文定位工具。唸出、聽寫或貼上一段和合本經文，頁面會容許同音錯字與簡體字，自動找出書卷章節，並顯示整章上下文，把唸到的經節用螢光筆標出來。也可以手動選書卷和章翻閱。又稱經文搜尋、聖經出處查詢、Bible verse finder。">
+<meta name="theme-color" content="#1d4f91">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="聽經找章節">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* 版面：一個畫面三層。上：聽寫列；中：找到的章節；下：整章經文可捲動，唸到的節用螢光筆標出。 */
+:root{--bg:#eef1f5;--surface:#fff;--ink:#17212c;--muted:#5b6876;--line:#d5dce4;--accent:#1d4f91;--accent-ink:#fff;--mark:#ffe680;--mark-ink:#17212c;--ok:#1f7a4d;--warn:#8a5a00;
+--serif:"Noto Serif TC","Songti TC","PMingLiU",serif;--sans:system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;--fs:19px}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0e141b;--surface:#161f29;--ink:#e7ecf2;--muted:#94a2b1;--line:#283442;--accent:#8fb9f4;--accent-ink:#0e141b;--mark:#665510;--mark-ink:#fff6cf;--ok:#6fcf9b;--warn:#e3b341}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0e141b;--surface:#161f29;--ink:#e7ecf2;--muted:#94a2b1;--line:#283442;--accent:#8fb9f4;--accent-ink:#0e141b;--mark:#665510;--mark-ink:#fff6cf;--ok:#6fcf9b;--warn:#e3b341}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+html{background:var(--bg)}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);display:flex;flex-direction:column;max-width:720px;margin:0 auto}
+button,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px 6px}
+.top h1{font:700 20px/1.2 var(--serif);margin:0;letter-spacing:.04em}
+.size{display:flex;gap:6px}
+.size button{width:38px;height:34px;border:1px solid var(--line);background:var(--surface);border-radius:8px;font-family:var(--serif);font-weight:600}
+.size button:last-child{font-size:18px}
+</style>
+<header class="top">
+  <h1>聽經找章節</h1>
+  <div class="size" role="group" aria-label="經文字體大小">
+    <button type="button" id="fsDown" aria-label="字體縮小">小</button>
+    <button type="button" id="fsUp" aria-label="字體放大">大</button>
+  </div>
+</header>
+
+<style>
+.listen{padding:4px 16px 8px;display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:8px;align-items:stretch}
+#heard{flex:1;min-width:0;resize:none;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:9px 12px;font-size:16px;line-height:1.45}
+#heard::placeholder{color:var(--muted)}
+.side{display:flex;flex-direction:column;gap:6px}
+#mic{min-width:64px;flex:1;border:0;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:6px 10px}
+#mic.on{background:#b3261e;color:#fff;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,#b3261e 25%,transparent)}}
+#clear{min-width:64px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:6px 10px}
+.hint{margin:0;color:var(--muted);font-size:13px}
+</style>
+<section class="listen" aria-label="聽寫">
+  <div class="row">
+    <textarea id="heard" rows="2" placeholder="唸一段經文，或貼上文字" aria-label="聽到的經文"></textarea>
+    <div class="side">
+      <button type="button" id="mic" hidden>聆聽</button>
+      <button type="button" id="clear">清除</button>
+    </div>
+  </div>
+  <p class="hint" id="hint">點一下輸入框，按鍵盤上的麥克風唸經文，章節會自動出現。</p>
+</section>
+
+<style>
+.found{margin:0 16px;padding:10px 14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;gap:6px}
+.found .line{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#ref{font:700 26px/1.2 var(--serif);margin:0;font-variant-numeric:tabular-nums;text-wrap:balance}
+.pill{font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px;border:1px solid currentColor;white-space:nowrap;color:var(--muted)}
+.pill.good{color:var(--ok)}
+.pill.maybe{color:var(--warn)}
+#note{margin:0;color:var(--muted);font-size:13px}
+.alts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:3px 10px;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+</style>
+<section class="found" aria-live="polite">
+  <div class="line">
+    <h2 id="ref">詩篇 23:1</h2>
+    <span class="pill" id="pill">範例</span>
+  </div>
+  <p id="note">還沒聽到經文，先用詩篇 23 篇示範。找到的經節會像第 1 節這樣標出來。</p>
+  <div class="alts" id="alts" hidden></div>
+</section>
+
+<style>
+.recent{display:flex;gap:6px;align-items:center;padding:8px 16px 0;overflow-x:auto;scrollbar-width:none}
+.recent::-webkit-scrollbar{display:none}
+.recent span{font-size:12px;color:var(--muted);white-space:nowrap}
+</style>
+<nav class="recent" id="recent" aria-label="最近找到的經文" hidden></nav>
+
+<style>
+.nav{display:flex;gap:8px;align-items:center;padding:10px 16px 6px}
+.nav button{width:40px;height:36px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:18px;line-height:1}
+.nav button:disabled{opacity:.4;cursor:default}
+.nav select{flex:1;min-width:0;height:36px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:0 8px;font-size:15px}
+#chap{flex:0 0 96px}
+.chapter{flex:1;min-height:0;overflow-y:auto;position:relative;padding:4px 10px 28px;font:400 var(--fs)/1.75 var(--serif);-webkit-overflow-scrolling:touch}
+.v{display:grid;grid-template-columns:2em 1fr;column-gap:.4em;padding:.2em .5em .2em .2em;border-radius:8px;margin:0}
+.v .n{font:600 .62em/2.9 var(--sans);color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.v.hit{background:var(--mark);color:var(--mark-ink);box-shadow:inset 4px 0 0 var(--accent)}
+.v.hit .n{color:inherit}
+.v.hit:has(+ .v.hit){border-bottom-left-radius:0;border-bottom-right-radius:0}
+.v.hit + .v.hit{border-top-left-radius:0;border-top-right-radius:0}
+.src{margin:18px 8px 0;font:12px/1.5 var(--sans);color:var(--muted)}
+</style>
+<div class="nav">
+  <button type="button" id="prev" aria-label="上一章">‹</button>
+  <select id="book" aria-label="書卷"><option>詩篇</option></select>
+  <select id="chap" aria-label="章"><option>23</option></select>
+  <button type="button" id="next" aria-label="下一章">›</button>
+</div>
+<main class="chapter" id="chapter" tabindex="0" aria-label="整章經文">
+  <div id="verses">
+    <p class="v hit"><span class="n">1</span><span>（大衛的詩。）耶和華是我的牧者，我必不致缺乏。</span></p>
+    <p class="v"><span class="n">2</span><span>他使我躺臥在青草地上，領我在可安歇的水邊。</span></p>
+    <p class="v"><span class="n">3</span><span>他使我的靈魂甦醒，為自己的名引導我走義路。</span></p>
+    <p class="v"><span class="n">4</span><span>我雖然行過死蔭的幽谷，也不怕遭害，因為你與我同在；你的杖，你的竿，都安慰我。</span></p>
+    <p class="v"><span class="n">5</span><span>在我敵人面前，你為我擺設筵席；你用油膏了我的頭，使我的福杯滿溢。</span></p>
+    <p class="v"><span class="n">6</span><span>我一生一世必有恩惠慈愛隨著我；我且要住在耶和華的殿中，直到永遠。</span></p>
+  </div>
+  <p class="src">經文：和合本（1919，公版）。</p>
+</main>
+
+<script src="matcher.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var heard = $('heard'), micBtn = $('mic'), hint = $('hint'), refEl = $('ref'), pill = $('pill'),
+      note = $('note'), altsEl = $('alts'), recentEl = $('recent'), bookSel = $('book'), chapSel = $('chap'),
+      versesEl = $('verses'), chapterEl = $('chapter');
+  var inClaude = !!(window.claude && typeof window.claude.use === 'function');
+  var books = null, M = null;
+  var shown = { b: -1, c: -1 };       // 目前畫面上的章
+  var hit = null;                     // 目前標出的範圍 {v1, v2}
+  var history = [];
+  var listening = false, base = '', session = '';
+
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+
+  /* ---------- 字體大小 ---------- */
+  var fs = parseInt(store('tingjing.fs'), 10) || 19;
+  function applyFs() { document.documentElement.style.setProperty('--fs', fs + 'px'); }
+  applyFs();
+  $('fsDown').addEventListener('click', function () { fs = Math.max(15, fs - 2); applyFs(); store('tingjing.fs', String(fs)); });
+  $('fsUp').addEventListener('click', function () { fs = Math.min(31, fs + 2); applyFs(); store('tingjing.fs', String(fs)); });
+
+  /* ---------- 顯示 ---------- */
+  function unit(b) { return b === 18 ? '篇' : '章'; }
+
+  function renderChapter(b, c) {
+    if (shown.b !== b || shown.c !== c) {
+      var frag = document.createDocumentFragment();
+      var base0 = M.viOf(b, c, 0);
+      books[b].c[c].forEach(function (text, i) {
+        if (!text) return; // 和合本有少數經節併入上一節
+        var p = document.createElement('p'); p.className = 'v'; p.dataset.vi = base0 + i;
+        var n = document.createElement('span'); n.className = 'n'; n.textContent = i + 1;
+        var s = document.createElement('span'); s.textContent = text;
+        p.appendChild(n); p.appendChild(s); frag.appendChild(p);
+      });
+      versesEl.textContent = ''; versesEl.appendChild(frag);
+      if (shown.b !== b) {
+        bookSel.value = String(b);
+        chapSel.textContent = '';
+        for (var i = 0; i < books[b].c.length; i++) {
+          var o = document.createElement('option'); o.value = String(i); o.textContent = (i + 1) + ' ' + unit(b);
+          chapSel.appendChild(o);
+        }
+      }
+      chapSel.value = String(c);
+      shown = { b: b, c: c };
+      $('prev').disabled = b === 0 && c === 0;
+      $('next').disabled = b === books.length - 1 && c === books[b].c.length - 1;
+      chapterEl.scrollTop = 0;
+    }
+    var nodes = versesEl.children;
+    for (var k = 0; k < nodes.length; k++) {
+      var vi = +nodes[k].dataset.vi;
+      nodes[k].classList.toggle('hit', !!hit && vi >= hit.v1 && vi <= hit.v2);
+    }
+  }
+
+  function scrollToVerse(vi, where) {
+    var el = versesEl.querySelector('[data-vi="' + vi + '"]');
+    if (!el) return;
+    var top = el.offsetTop - chapterEl.clientHeight * where;
+    try { chapterEl.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) { chapterEl.scrollTop = Math.max(0, top); }
+  }
+
+  function chip(v1, v2) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = M.refText(v1, v2, true);
+    b.addEventListener('click', function () { show({ v1: v1, v2: v2, alts: [] }, 'picked'); });
+    return b;
+  }
+
+  // kind: 'match' 聽到的、'picked' 從紀錄或候選點的
+  function show(r, kind) {
+    hit = { v1: r.v1, v2: r.v2 };
+    refEl.textContent = M.refText(r.v1, r.v2);
+    var ambiguous = r.alts && r.alts.length && r.alts[0].score >= 0.95 * r.score;
+    if (kind === 'picked') { pill.textContent = '已選'; pill.className = 'pill'; note.textContent = '下方標出這段經文。'; }
+    else if (ambiguous) { pill.textContent = '可能是'; pill.className = 'pill maybe'; note.textContent = '這句話在聖經裡不只出現一次，再多唸幾個字會更準。'; }
+    else if (r.ratio >= 0.8) { pill.textContent = '吻合'; pill.className = 'pill good'; note.textContent = '下方是整章上下文，唸到的經節已標出。'; }
+    else { pill.textContent = '大致吻合'; pill.className = 'pill maybe'; note.textContent = '有些字對不上，可能是聽寫的錯字。下方是最接近的經文。'; }
+    altsEl.textContent = '';
+    if (r.alts && r.alts.length) {
+      var lab = document.createElement('span'); lab.textContent = '也可能是'; altsEl.appendChild(lab);
+      r.alts.forEach(function (a) { altsEl.appendChild(chip(a.v1, a.v2)); });
+      altsEl.hidden = false;
+    } else altsEl.hidden = true;
+
+    var focus = listening ? r.v2 : r.v1;       // 聆聽時跟著最新唸到的節
+    var at = M.info(focus);
+    renderChapter(at.b, at.c);
+    scrollToVerse(focus, listening ? 0.4 : 0.12);
+    if (kind === 'match') remember(r.v1, r.v2);
+  }
+
+  function remember(v1, v2) {
+    var top = history[0];
+    if (top && top[0] === v1 && top[1] === v2) return;
+    if (top && top[0] === v1) history[0] = [v1, v2];   // 同一段越唸越長，只更新不新增
+    else {
+      history = history.filter(function (h) { return !(h[0] === v1 && h[1] === v2); });
+      history.unshift([v1, v2]);
+      if (history.length > 12) history.length = 12;
+    }
+    store('tingjing.recent', JSON.stringify(history));
+    renderRecent();
+  }
+
+  function renderRecent() {
+    recentEl.textContent = '';
+    if (!history.length) { recentEl.hidden = true; return; }
+    var lab = document.createElement('span'); lab.textContent = '最近'; recentEl.appendChild(lab);
+    history.forEach(function (h) { recentEl.appendChild(chip(h[0], h[1])); });
+    recentEl.hidden = false;
+  }
+
+  /* ---------- 比對 ---------- */
+  var timer = 0;
+  function soon() { clearTimeout(timer); timer = setTimeout(onText, 120); }
+  function onText() {
+    if (!M) return;
+    var text = heard.value;
+    var r = M.find(text);
+    if (r) { show(r, 'match'); return; }
+    var n = text.replace(/[^\u4e00-\u9fff]/g, '').length;
+    if (n >= 10 && pill.textContent !== '範例') {
+      pill.textContent = '沒對到'; pill.className = 'pill'; note.textContent = '最後這幾個字找不到相符的經文，再多唸一點試試。';
+    } else if (n >= 10) {
+      note.textContent = '這幾個字找不到相符的經文，再多唸一點試試。';
+    }
+  }
+  heard.addEventListener('input', function () { if (!listening) base = heard.value; soon(); });
+  $('clear').addEventListener('click', function () { base = ''; session = ''; heard.value = ''; heard.focus(); });
+
+  /* ---------- 手動翻閱 ---------- */
+  bookSel.addEventListener('change', function () { if (M) renderChapter(+bookSel.value, 0); });
+  chapSel.addEventListener('change', function () { if (M) renderChapter(shown.b, +chapSel.value); });
+  $('prev').addEventListener('click', function () {
+    if (!M) return; var b = shown.b, c = shown.c - 1;
+    if (c < 0) { b--; if (b < 0) return; c = books[b].c.length - 1; }
+    renderChapter(b, c);
+  });
+  $('next').addEventListener('click', function () {
+    if (!M) return; var b = shown.b, c = shown.c + 1;
+    if (c >= books[b].c.length) { b++; if (b >= books.length) return; c = 0; }
+    renderChapter(b, c);
+  });
+
+  /* ---------- 麥克風 ---------- */
+  function setListening(on) {
+    listening = on;
+    micBtn.classList.toggle('on', on);
+    micBtn.textContent = on ? '停止' : '聆聽';
+    micBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) hint.textContent = '聆聽中。唸經文，章節會跟著更新。';
+    else if (!micBtn.hidden) hint.textContent = '按「聆聽」開始，或直接貼上文字。';
+    keepAwake(on);
+  }
+  function syncText() {
+    var t = base + session;
+    if (t.length > 700) { base = base.slice(base.length - 400); t = base + session; }
+    heard.value = t; heard.scrollTop = heard.scrollHeight;
+    soon();
+  }
+  var lock = null;
+  function keepAwake(on) {
+    try {
+      if (on && navigator.wakeLock) navigator.wakeLock.request('screen').then(function (l) { lock = l; }, function () {});
+      else if (lock) { lock.release(); lock = null; }
+    } catch (e) {}
+  }
+  function micUnavailable(msg) {
+    micBtn.hidden = true; setListening(false);
+    hint.textContent = msg || '這裡不能直接開麥克風。點一下輸入框，按鍵盤上的麥克風唸經文也可以。';
+  }
+
+  function setupDictation(d) { // Claude 提供的聽寫
+    d.onPartial(function (e) { session = e.text || ''; syncText(); });
+    d.onFinal(function (e) { base += e.text || ''; session = ''; syncText(); });
+    d.onState(function (e) { setListening(e.state === 'listening'); });
+    micBtn.addEventListener('click', function () {
+      if (listening) { d.stop().catch(function () {}); return; }
+      base = heard.value; session = '';
+      d.start().catch(function (err) {
+        var why = String((err && (err.code || err.message)) || err);
+        if (why.indexOf('not_granted') >= 0) micUnavailable('沒有取得麥克風權限。點一下輸入框，按鍵盤上的麥克風唸經文也可以。');
+      });
+    });
+    micBtn.hidden = false; setListening(false);
+  }
+
+  function setupNative(SR) { // 瀏覽器內建語音辨識（部署成獨立網頁時使用）
+    var rec = null, want = false;
+    function begin() {
+      rec = new SR(); rec.lang = 'zh-TW'; rec.continuous = true; rec.interimResults = true;
+      rec.onresult = function (e) {
+        var s = ''; for (var i = 0; i < e.results.length; i++) s += e.results[i][0].transcript;
+        session = s; syncText();
+      };
+      rec.onerror = function (e) {
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; micUnavailable('沒有取得麥克風權限。請在瀏覽器設定允許麥克風，或用鍵盤上的麥克風聽寫。'); }
+        else if (e.error === 'audio-capture') { want = false; micUnavailable('找不到麥克風。請確認裝置的麥克風可以使用。'); }
+      };
+      rec.onend = function () {
+        base += session; session = '';
+        if (want) { try { begin(); } catch (e) { want = false; setListening(false); } }
+        else setListening(false);
+      };
+      rec.start();
+    }
+    micBtn.addEventListener('click', function () {
+      if (want) { want = false; try { rec.stop(); } catch (e) {} return; }
+      base = heard.value; session = ''; want = true;
+      try { begin(); setListening(true); } catch (e) { want = false; micUnavailable(); }
+    });
+    micBtn.hidden = false; setListening(false);
+  }
+
+  if (inClaude) {
+    window.claude.use('dictation').then(function (d) { if (d) setupDictation(d); }, function () {});
+  } else {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SR) setupNative(SR);
+    // 獨立部署時：可加到主畫面、離線使用
+    [['manifest', 'manifest.webmanifest'], ['icon', 'icons/icon-192.png'], ['apple-touch-icon', 'icons/icon-192.png']].forEach(function (x) {
+      var link = document.createElement('link'); link.rel = x[0]; link.href = x[1]; document.head.appendChild(link);
+    });
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+
+  /* ---------- 載入經文 ---------- */
+  function getJSON(url) { return fetch(url).then(function (r) { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }); }
+  Promise.all([getJSON('data/cuv.json'), getJSON('data/phonetic.json')]).then(function (res) {
+    books = res[0]; M = VerseMatcher.create(books, res[1]);
+    bookSel.textContent = '';
+    books.forEach(function (b, i) { var o = document.createElement('option'); o.value = String(i); o.textContent = b.n; bookSel.appendChild(o); });
+    try { history = (JSON.parse(store('tingjing.recent')) || []).filter(function (h) { return h && h[0] >= 0 && h[1] < M.verses && h[0] <= h[1]; }); } catch (e) { history = []; }
+    renderRecent();
+    hit = { v1: M.viOf(18, 22, 0), v2: M.viOf(18, 22, 0) };
+    renderChapter(18, 22);
+    if (heard.value.trim()) onText();
+  }).catch(function () {
+    pill.textContent = '載入失敗'; pill.className = 'pill maybe';
+    note.textContent = '經文資料沒有載入成功。請重新整理頁面再試一次。';
+  });
+})();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

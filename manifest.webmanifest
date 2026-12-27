@@ -1,0 +1,15 @@
+{
+  "name": "聽經找章節",
+  "short_name": "聽經",
+  "description": "唸出經文，自動顯示書卷章節與整章上下文（和合本）",
+  "lang": "zh-Hant",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#eef1f5",
+  "theme_color": "#1d4f91",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

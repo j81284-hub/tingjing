@@ -1,0 +1,19 @@
+{
+  "name": "tingjing",
+  "version": "1.0.0",
+  "description": "聽經找章節：唸出經文，自動顯示書卷章節與整章上下文（和合本）",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "test": "node --test",
+    "build:data": "node scripts/build-data.mjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "opencc-js": "^1.4.2",
+    "pinyin-pro": "^3.29.5"
+  },
+  "private": true
+}
