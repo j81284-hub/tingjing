@@ -87,3 +87,22 @@ test('語音模型分割檔與清單一致', () => {
   assert.strictEqual(meta.files[meta.files.length - 1].end, size);
   assert.strictEqual(h.digest('hex'), meta.sha256);
 });
+
+test('短句與重複出現的句子：依目前唸到的位置判斷', () => {
+  const at = (name, c, v) => m.viOf(books.findIndex((b) => b.n === name), c - 1, v - 1);
+  const refNear = (text, near) => { const r = m.find(text, { near }); return r ? m.refText(r.v1, r.v2) : null; };
+  // 「你要謹慎」只有四個字，在聖經出現很多次；剛唸完申 8:10 時應該接到 8:11
+  assert.strictEqual(refNear('你要谨慎', at('申命記', 8, 10)), '申命記 8:11');
+  assert.strictEqual(m.find('你要谨慎', { near: at('申命記', 8, 10) }).byContext, true);
+  // 「你吃得飽足」在申 8:10、8:12、11:15 都有
+  assert.strictEqual(refNear('你吃得飽足', at('申命記', 8, 9)), '申命記 8:10');
+  assert.strictEqual(refNear('你吃得飽足', at('申命記', 8, 11)), '申命記 8:12');
+  assert.strictEqual(refNear('你吃得飽足', at('申命記', 11, 14)), '申命記 11:15');
+  // 沒有上下文時仍然找得到，並列出其他可能
+  const r = m.find('你要謹慎');
+  assert.ok(r && r.alts.length > 0);
+  // 上下文不能蓋過明確的經文：在申命記時唸約 3:16，仍然是約 3:16
+  assert.strictEqual(refNear('神愛世人甚至將他的獨生子賜給他們', at('申命記', 8, 10)), '約翰福音 3:16');
+  // 三個字以下不搜尋
+  assert.strictEqual(m.find('要謹慎'), null);
+});

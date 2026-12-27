@@ -140,16 +140,17 @@
           votes[bk] += w;
         }
       }
-      var top = [];
+      // 短句常在聖經出現很多次，候選要多留一些，才列得出其他可能的出處
+      var top = [], KEEP = m <= 8 ? 48 : 12;
       for (a = 0; a < touched.length; a++) {
         bk = touched[a];
         var s = votes[bk] + Math.max(bk > 0 ? votes[bk - 1] : 0, votes[bk + 1]);
-        if (top.length < 10 || s > top[top.length - 1].s) {
+        if (top.length < KEEP || s > top[top.length - 1].s) {
           var x = top.length;
           top.push({ s: s, b: bk });
           while (x > 0 && top[x - 1].s < s) { top[x] = top[x - 1]; x--; }
           top[x] = { s: s, b: bk };
-          if (top.length > 10) top.pop();
+          if (top.length > KEEP) top.pop();
         }
       }
       for (a = 0; a < touched.length; a++) votes[touched[a]] = 0;
@@ -170,10 +171,12 @@
       return out;
     }
 
-    // 主要入口：給一段文字，回傳最可能的經文範圍；找不到回傳 null
-    function find(text) {
+    // 主要入口：給一段文字，回傳最可能的經文範圍；找不到回傳 null。
+    // opts.near：目前唸到的經節（全書節序）。同一句話在聖經出現多次時，優先選接在它附近的那一處。
+    function find(text, opts) {
+      var near = opts && typeof opts.near === 'number' && opts.near >= 0 ? Math.min(opts.near, nv - 1) : -1;
       var q = tokenize(text), m = q.length;
-      if (m < 5) return null;
+      if (m < 4) return null;
       var pick = null;
       for (var si = 0; si < SCALES.length; si++) {
         var len = Math.min(SCALES[si], m);
@@ -188,8 +191,28 @@
         }
         if (len === m) break;
       }
+
+      // 在目前位置附近直接比對一次：先看從這一節往後 40 節（通常是接著唸），再看前 3 節
+      var byContext = false;
+      if (near >= 0) {
+        var nlen = pick ? pick.len : Math.min(m, SCALES[1]);
+        var mid = vstart[near], lo = vstart[Math.max(0, near - 3)], hi = vstart[Math.min(nv, near + 40)];
+        var nc = hi - mid > 2 ? sw(q, m - nlen, nlen, mid, hi) : null;
+        if (mid - lo > 2) { var back = sw(q, m - nlen, nlen, lo, mid); if (!nc || back.score > nc.score) nc = back; }
+        if (nc) {
+          if (nc.score > 0 && (!pick || nc.score >= 0.9 * pick.best.score)) {
+            var others = [];
+            if (pick) for (var y = 0; y < pick.cands.length; y++) {
+              var c0 = pick.cands[y];
+              if (!(c0.cs < nc.ce && nc.cs < c0.ce)) others.push(c0);
+            }
+            byContext = others.length > 0 && others[0].score >= 0.9 * nc.score;
+            pick = { best: nc, cands: [nc].concat(others), len: nlen, ratio: nc.score / (2 * nlen) };
+          }
+        }
+      }
       if (!pick) return null;
-      if (pick.best.score < Math.max(9, 0.6 * pick.len)) return null;
+      if (pick.best.score < Math.max(m < 5 ? 8 : 9, 0.6 * pick.len)) return null;
 
       var bst = pick.best;
       var ext = extendBack(q, bst.qe, bst.ce);
@@ -203,7 +226,7 @@
       return {
         v1: verseOf(cs), v2: verseOf(bst.ce - 1),
         score: bst.score, ratio: Math.min(1, pick.ratio),
-        heard: bst.ce - cs, alts: alts
+        heard: bst.ce - cs, alts: alts, byContext: byContext
       };
     }
 

@@ -144,6 +144,7 @@ button{cursor:pointer}
   var books = null, M = null;
   var shown = { b: -1, c: -1 };       // 目前畫面上的章
   var hit = null;                     // 目前標出的範圍 {v1, v2}
+  var ctxVi = -1;                     // 目前唸到哪一節（用來判斷重複出現的句子）
   var history = [];
   var listening = false, base = '', session = '';
 
@@ -211,7 +212,9 @@ button{cursor:pointer}
     hit = { v1: r.v1, v2: r.v2 };
     refEl.textContent = M.refText(r.v1, r.v2);
     var ambiguous = r.alts && r.alts.length && r.alts[0].score >= 0.95 * r.score;
+    ctxVi = r.v2;
     if (kind === 'picked') { pill.textContent = '已選'; pill.className = 'pill'; note.textContent = '下方標出這段經文。'; }
+    else if (r.byContext) { pill.textContent = '接續上文'; pill.className = 'pill good'; note.textContent = '這句話在聖經裡出現不只一次，依剛才唸到的位置判斷是這一節。'; }
     else if (ambiguous) { pill.textContent = '可能是'; pill.className = 'pill maybe'; note.textContent = '這句話在聖經裡不只出現一次，再多唸幾個字會更準。'; }
     else if (r.ratio >= 0.8) { pill.textContent = '吻合'; pill.className = 'pill good'; note.textContent = '下方是整章上下文，唸到的經節已標出。'; }
     else { pill.textContent = '大致吻合'; pill.className = 'pill maybe'; note.textContent = '有些字對不上，可能是聽寫的錯字。下方是最接近的經文。'; }
@@ -256,30 +259,33 @@ button{cursor:pointer}
   function onText() {
     if (!M) return;
     var text = heard.value;
-    var r = M.find(text);
+    var r = M.find(text, { near: ctxVi });
     if (r) { show(r, 'match'); return; }
     var n = text.replace(/[^\u4e00-\u9fff]/g, '').length;
-    if (n >= 10 && pill.textContent !== '範例') {
-      pill.textContent = '沒對到'; pill.className = 'pill'; note.textContent = '最後這幾個字找不到相符的經文，再多唸一點試試。';
-    } else if (n >= 10) {
-      note.textContent = '這幾個字找不到相符的經文，再多唸一點試試。';
-    }
+    var example = pill.textContent === '範例';
+    if (n === 0) { if (!example) stale('下面仍是上一段找到的經文。'); return; }
+    var why = n < 4 ? '字太少，至少要四個字才找得到。' : '這幾個字找不到相符的經文，再多唸一點試試。';
+    if (example) note.textContent = why; else stale(why + '下面仍是上一段找到的經文。');
+  }
+  function stale(msg) {  // 目前的字沒有對到：明確標示畫面上是舊結果
+    pill.textContent = '上一段'; pill.className = 'pill'; note.textContent = msg; altsEl.hidden = true;
   }
   heard.addEventListener('input', function () { if (!listening) base = heard.value; soon(); });
-  $('clear').addEventListener('click', function () { base = ''; session = ''; heard.value = ''; heard.focus(); });
+  $('clear').addEventListener('click', function () { base = ''; session = ''; heard.value = ''; heard.focus(); onText(); });
 
   /* ---------- 手動翻閱 ---------- */
-  bookSel.addEventListener('change', function () { if (M) renderChapter(+bookSel.value, 0); });
-  chapSel.addEventListener('change', function () { if (M) renderChapter(shown.b, +chapSel.value); });
+  function moved() { ctxVi = M.viOf(shown.b, shown.c, 0); }
+  bookSel.addEventListener('change', function () { if (M) { renderChapter(+bookSel.value, 0); moved(); } });
+  chapSel.addEventListener('change', function () { if (M) { renderChapter(shown.b, +chapSel.value); moved(); } });
   $('prev').addEventListener('click', function () {
     if (!M) return; var b = shown.b, c = shown.c - 1;
     if (c < 0) { b--; if (b < 0) return; c = books[b].c.length - 1; }
-    renderChapter(b, c);
+    renderChapter(b, c); moved();
   });
   $('next').addEventListener('click', function () {
     if (!M) return; var b = shown.b, c = shown.c + 1;
     if (c >= books[b].c.length) { b++; if (b >= books.length) return; c = 0; }
-    renderChapter(b, c);
+    renderChapter(b, c); moved();
   });
 
   /* ---------- 麥克風 ---------- */
